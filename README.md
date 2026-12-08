@@ -56,7 +56,7 @@ dotnet build plugin/EnzymeQuickLayers.csproj -c Release   # builds net48 + net7.
 ```
 
 ### Releasing
-Bump `version:` in `yak/manifest.yml` (and `<Version>` in the `.csproj`), then push to `main`. When that version has no GitHub Release yet, the GitHub Action builds the plugin, creates the release with the `.rhp` files and the `.yak`, and publishes to the Rhino package server using the `YAK_TOKEN` repository secret (create it with `yak login --ci`).
+Bump `version:` in `yak/manifest.yml` (and `<Version>` in the `.csproj`), then push to `main`. When that version has no GitHub Release yet, the GitHub Action builds the plugin, creates the release with the `.rhp` files and the `.yak`, and publishes to the Rhino package server using the `YAK_TOKEN` secret, set at ENZYME-APD organisation level (create it with `yak login --ci`).
 
 ## Contributing
 Issues and pull requests are welcome.
