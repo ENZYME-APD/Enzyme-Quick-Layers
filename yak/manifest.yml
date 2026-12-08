@@ -1,12 +1,12 @@
 ---
 name: EnzymeQuickLayers
-version: 0.1.0
+version: 0.2.0
 authors:
 - Enzyme Digital Solutions
 description: >
   A compact Quick Layers palette for Rhino, inspired by Archicad: hide, lock or isolate the
   layers of the selected objects in one click, show/unlock all, invert visibility, step back
-  to the previous layer state, and save/restore Layer States. Every action is also a
+  to the previous layer state, save/restore Layer States, and suspend groups (Archicad Alt+G). Every action is also a
   command, so it can be bound to a keyboard shortcut.
 url: https://github.com/ENZYME-APD/Enzyme-Quick-Layers
 icon: icon.png
@@ -15,6 +15,7 @@ keywords:
 - quick-layers
 - isolate
 - layer-states
+- groups
 - archicad
 - productivity
 - enzyme

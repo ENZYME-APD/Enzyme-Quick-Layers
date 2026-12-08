@@ -24,6 +24,10 @@ namespace EnzymeQuickLayers
     /// <summary>Raised after a Quick Layers action, so panels can refresh their "Previous" button.</summary>
     public event EventHandler HistoryChanged;
 
+    /// <summary>Raised after groups are suspended or resumed.</summary>
+    public event EventHandler GroupsChanged;
+    internal void RaiseGroupsChanged() => GroupsChanged?.Invoke(this, EventArgs.Empty);
+
     readonly Dictionary<uint, List<LayerSnapshot>> _history = new Dictionary<uint, List<LayerSnapshot>>();
 
     protected override LoadReturnCode OnLoad(ref string errorMessage)
