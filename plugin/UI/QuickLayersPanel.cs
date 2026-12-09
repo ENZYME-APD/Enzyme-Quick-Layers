@@ -24,13 +24,15 @@ namespace EnzymeQuickLayers.UI
     readonly DropDown _states = new DropDown { ToolTip = "Layer States saved in this file (same as Rhino's Layer State Manager)" };
     readonly CheckBox _stateCurrent = new CheckBox { Text = "Also restore current layer" };
     readonly Label _status = new Label { Text = "", Wrap = WrapMode.Word };
+    readonly Label _groupStatus = new Label { Text = "", Wrap = WrapMode.Word };
+    readonly ListBox _suspended = new ListBox { Height = 70, ToolTip = "Suspended groups. Double-click one to restore it." };
 
     readonly Dictionary<Guid, bool> _expanded = new Dictionary<Guid, bool>();
     readonly Dictionary<Guid, Color> _colors = new Dictionary<Guid, Color>();
     Dictionary<Guid, TreeGridItem> _items = new Dictionary<Guid, TreeGridItem>();
     string _signature;
     uint _docSerial;
-    bool _dirty = true, _subscribed, _updating;
+    bool _dirty = true, _groupsDirty = true, _subscribed, _updating;
 
     public QuickLayersPanel(uint documentSerialNumber)
     {
@@ -113,6 +115,31 @@ namespace EnzymeQuickLayers.UI
         }
       };
 
+      // ---------------------------------------------------------------- suspend groups (Archicad Alt+G)
+      const string groupTip = "\nNothing selected: all groups. With a selection (whole groups, or objects picked with Ctrl+Shift+click): only their groups.";
+      var suspendBtn = new Button { Text = "Suspend", ToolTip = "Suspend groups, so objects can be picked one by one" + groupTip };
+      var resumeBtn = new Button { Text = "Resume", ToolTip = "Restore suspended groups" + groupTip };
+      suspendBtn.Click += (o, e) => { RhinoApp.RunScript("_EnzymeQLSuspendGroups", false); _groupsDirty = _dirty = true; };
+      resumeBtn.Click += (o, e) => { RhinoApp.RunScript("_EnzymeQLResumeGroups", false); _groupsDirty = _dirty = true; };
+      _suspended.Activated += (o, e) =>
+      {
+        var doc = Doc;
+        if (doc != null && _suspended.SelectedKey is string k && Guid.TryParse(k, out var id))
+          GroupActions.Resume(doc, new List<Guid> { id });
+        _groupsDirty = _dirty = true;
+      };
+      var groups = new StackLayout
+      {
+        Spacing = 4,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        Items =
+        {
+          new TableLayout { Spacing = new Size(3, 0), Rows = { new TableRow(new TableCell(suspendBtn, true), new TableCell(resumeBtn, true)) } },
+          _groupStatus,
+          _suspended
+        }
+      };
+
       Content = new StackLayout
       {
         Padding = new Padding(6),
@@ -124,6 +151,7 @@ namespace EnzymeQuickLayers.UI
           new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(new TableCell(_filter, true), _selOnly) } },
           new StackLayoutItem(_tree, true),
           new GroupBox { Text = "Layer States", Content = states, Padding = new Padding(4) },
+          new GroupBox { Text = "Groups", Content = groups, Padding = new Padding(4) },
           _status
         }
       };
@@ -148,6 +176,12 @@ namespace EnzymeQuickLayers.UI
       RhinoDoc.ActiveDocumentChanged += OnDocSwitch;
       RhinoApp.Idle += OnIdle;
       EnzymeQuickLayersPlugin.Instance.HistoryChanged += OnHistoryChanged;
+      EnzymeQuickLayersPlugin.Instance.GroupsChanged += OnGroupsChanged;
+      RhinoDoc.AddRhinoObject += OnObject;
+      RhinoDoc.DeleteRhinoObject += OnObject;
+      RhinoDoc.UndeleteRhinoObject += OnObject;
+      RhinoDoc.ModifyObjectAttributes += OnAttributes;
+      RhinoDoc.GroupTableEvent += OnGroupTable;
     }
 
     void Unsubscribe()
@@ -163,13 +197,23 @@ namespace EnzymeQuickLayers.UI
       RhinoDoc.ActiveDocumentChanged -= OnDocSwitch;
       RhinoApp.Idle -= OnIdle;
       EnzymeQuickLayersPlugin.Instance.HistoryChanged -= OnHistoryChanged;
+      EnzymeQuickLayersPlugin.Instance.GroupsChanged -= OnGroupsChanged;
+      RhinoDoc.AddRhinoObject -= OnObject;
+      RhinoDoc.DeleteRhinoObject -= OnObject;
+      RhinoDoc.UndeleteRhinoObject -= OnObject;
+      RhinoDoc.ModifyObjectAttributes -= OnAttributes;
+      RhinoDoc.GroupTableEvent -= OnGroupTable;
     }
 
     void OnLayerTable(object s, LayerTableEventArgs e) => _dirty = true;
     void OnSelection(object s, Rhino.DocObjects.RhinoObjectSelectionEventArgs e) => _dirty = true;
     void OnDeselectAll(object s, Rhino.DocObjects.RhinoDeselectAllObjectsEventArgs e) => _dirty = true;
-    void OnDocSwitch(object s, DocumentEventArgs e) { _signature = null; _dirty = true; }
+    void OnDocSwitch(object s, DocumentEventArgs e) { _signature = null; _dirty = _groupsDirty = true; }
     void OnHistoryChanged(object s, EventArgs e) => _dirty = true;
+    void OnGroupsChanged(object s, EventArgs e) => _dirty = _groupsDirty = true;
+    void OnObject(object s, Rhino.DocObjects.RhinoObjectEventArgs e) => _dirty = _groupsDirty = true;
+    void OnAttributes(object s, Rhino.DocObjects.RhinoModifyObjectAttributesEventArgs e) => _dirty = _groupsDirty = true;
+    void OnGroupTable(object s, EventArgs e) => _dirty = _groupsDirty = true;
 
     void OnIdle(object s, EventArgs e)
     {
@@ -257,9 +301,26 @@ namespace EnzymeQuickLayers.UI
       _prev.Enabled = n > 0;
       _prev.Text = n > 0 ? $"◀ Previous ({n})" : "◀ Previous";
 
+      if (_groupsDirty) { _groupsDirty = false; RefreshGroups(doc); }
+
       int hidden = m.Ordered.Count(l => !m.EffOn[l.Id]), locked = m.Ordered.Count(l => m.EffLocked[l.Id]);
       _status.Text = $"{m.Ordered.Count} layers · {hidden} hidden · {locked} locked" +
                      (selLayers.Count > 0 ? $" · selection on {selLayers.Count} layer(s)" : "");
+    }
+
+    void RefreshGroups(RhinoDoc doc)
+    {
+      var susp = GroupSuspend.SuspendedInDocument(doc);
+      int active = GroupSuspend.ActiveGroupCount(doc);
+      _groupStatus.Text = susp.Count == 0
+        ? (active == 0 ? "No groups in this file." : $"All {active} group(s) active.")
+        : active == 0 ? $"All {susp.Count} group(s) suspended." : $"{susp.Count} suspended · {active} active.";
+      var items = susp.OrderBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase)
+                      .Select(kv => new ListItem { Text = string.IsNullOrEmpty(kv.Value) ? "(unnamed group)" : kv.Value, Key = kv.Key.ToString() })
+                      .ToList();
+      _suspended.Items.Clear();
+      foreach (var it in items) _suspended.Items.Add(it);
+      _suspended.Visible = items.Count > 0;
     }
 
     List<Guid> SelectedIds() =>
